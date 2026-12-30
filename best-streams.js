@@ -1,4 +1,4 @@
-// Best Streams: a Nuvio plugin that merges Torrentio and Meteor and puts the stream most likely to
+// Best Streams: a Nuvio plugin that merges Torrentio, Meteor and Comet and puts the stream most likely to
 // play without buffering first.
 //
 // Nuvio runs this in QuickJS, not Node or a browser. Things that shaped the code (see docs/plugin.md):
@@ -9,6 +9,7 @@
 
 var TORRENTIO = 'https://torrentio.strem.fun/sort=seeders';
 var METEOR = 'https://meteorfortheweebs.midnightignite.me';
+var COMET = 'https://comet.feels.legal';
 var TMDB = 'https://api.themoviedb.org/3';
 var WIKIDATA = 'https://query.wikidata.org/sparql';
 
@@ -150,6 +151,12 @@ function readStream(stream, source, type) {
   var text = String(stream.title || stream.description || '');
   var lines = text.split('\n');
   var file = String(hints.filename || '').trim();
+  if (source === 'Comet') {
+    // Its first line is "📄 name", which is the torrent's name or a file's. The file name field can have lost its dots.
+    lines[0] = lines[0].replace(/^📄\s*/, '').trim();
+    file = VIDEO.test(file) ? file : VIDEO.test(lines[0]) ? lines[0] : '';
+    label += ' ' + ((/⭐([^|\n]*)/.exec(text) || [])[1] || ''); // the kind of copy, for example CAM
+  }
   var fileName = file.replace(VIDEO, '');
   // Torrentio's first line is the torrent's name; Meteor gives it as folderName for packs.
   var torrent = String((source === 'Meteor' ? hints.folderName : lines[0]) || fileName);
@@ -458,6 +465,21 @@ async function findTitle(tmdbId, type) {
   return title;
 }
 
+// Comet only adds what the others lack. Without a file number the app plays the largest file of the torrent, and
+// Comet then often names just one file of it, so such an entry could start another film or episode.
+function onlySure(items, others, type) {
+  var numbered = {};
+  others.forEach(function (item) { if (item.index !== null) numbered[item.hash] = true; });
+  return items.filter(function (item) {
+    return !numbered[item.hash] && (item.index !== null || (type === 'movie' && !item.file));
+  });
+}
+
+function areDown(names) {
+  var last = names[names.length - 1];
+  return (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + last + ' are' : last + ' is') + ' not working right now';
+}
+
 // --- Output ----------------------------------------------------------------------------------------
 function sizeText(bytes) {
   if (!bytes) return 'size unknown';
@@ -511,14 +533,16 @@ async function getStreams(id, mediaType, season, episode) {
   }
 
   var path = type === 'movie' ? 'movie/' + title.imdbId : 'series/' + title.imdbId + ':' + season + ':' + episode;
-  var answers = await Promise.all([askAddon('Meteor', METEOR, path, type), askAddon('Torrentio', TORRENTIO, path, type)]);
-  var down = answers.filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
-  if (down.length === answers.length) return problem('Torrentio and Meteor are not working right now. Wait a few minutes, then refresh.');
+  var answers = await Promise.all([askAddon('Meteor', METEOR, path, type), askAddon('Torrentio', TORRENTIO, path, type),
+    askAddon('Comet', COMET, path, type)]);
+  var down = [answers[1], answers[0], answers[2]].filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
+  if (down.length === answers.length) return problem(areDown(down) + '. Wait a few minutes, then refresh.');
 
   season = Number(season);
   episode = Number(episode);
   var absolute = type === 'series' ? absoluteNumber(title.seasons, season, episode) : null;
   var found = answers[0].items.concat(answers[1].items);
+  found = found.concat(onlySure(answers[2].items, found, type));
   var items = found.filter(function (item) {
     if (type === 'series') return isRequestedEpisode(item, season, episode, absolute, title.names);
     return item.index !== null || !isCollection(item.torrent, title.names);
@@ -546,9 +570,9 @@ async function getStreams(id, mediaType, season, episode) {
   }).slice(0, MAX_RESULTS);
 
   console.log('Best Streams: ' + title.imdbId + ' Meteor ' + answers[0].items.length + ', Torrentio ' +
-    answers[1].items.length + ', shown ' + ranked.length);
-  if (!ranked.length && down.length) return problem(down[0] + ' is not working right now and the other add-on has nothing that plays.');
-  if (!ranked.length && (found.length || answers[0].unusable || answers[1].unusable)) {
+    answers[1].items.length + ', Comet ' + answers[2].items.length + ', shown ' + ranked.length);
+  if (!ranked.length && down.length) return problem(areDown(down) + ', and the rest has nothing that plays.');
+  if (!ranked.length && (found.length || answers.some(function (a) { return a.unusable || a.items.length; }))) {
     return problem('only cinema recordings, unusable files or links without seeders were found. Look in the Torrentio and Meteor lists.');
   }
   return ranked.map(toResult);
