@@ -20,7 +20,7 @@ var MAX_PER_QUALITY = 15; // leaves room for 720p and 4K when a film has very ma
 // needed   = file size / running time, in Mbit/s (at least MIN_MBPS, so tiny files get no bonus)
 // expected = 0.5 Mbit/s per seeder (an assumption), but never more than a normal home connection gives
 // headroom = expected / needed
-// Smooth: headroom 2+ and 10+ seeders.  OK: headroom 1+ and 5+ seeders.  Otherwise: May buffer.
+// Smooth: headroom 2+ and 20+ seeders.  OK: headroom 1+ and 10+ seeders.  Otherwise: May buffer.
 // Too small: cannot be the whole film in that quality (fakes, trailers, samples).
 // Order: too small last, 3D before that, then label, then 1080p > 720p > 4K > 1440p > lower, then releases
 // that list only dubbed audio, then headroom up to PLENTY, then most seeders. PLENTY keeps a tiny file from
@@ -30,8 +30,9 @@ var MBPS_PER_SEEDER = 0.5;
 var MAX_LINE_MBPS = 40;
 var MIN_MBPS = 1.5;
 var PLENTY = 4;
-var SMOOTH_SEEDS = 10; // of free films claiming fewer than 5 seeders, most had none left (docs/plugin.md)
-var OK_SEEDS = 5;
+var SMOOTH_SEEDS = 20; // 8 of 9 starts with 4 to 16 claimed seeders failed (docs/plugin.md)
+var OK_SEEDS = 10;
+var FEW_SEEDS = 5; // of free films claiming fewer, most had none left
 var SMALLEST_MBPS = { '4K': 0.3, '1440p': 0.3, '1080p': 0.3 }; // the smallest real free film has 0.8
 var SMALLEST_MBPS_OTHER = 0.15;
 var SHORT_FILM_SECONDS = 5 * 60; // assumed for "too small" when the running time is unknown
@@ -66,7 +67,7 @@ function compare(a, b) {
     (a.tier === TOO_SMALL) - (b.tier === TOO_SMALL) ||
     a.is3d - b.is3d ||
     a.tier - b.tier ||
-    (a.seeds < OK_SEEDS) - (b.seeds < OK_SEEDS) ||
+    (a.seeds < FEW_SEEDS) - (b.seeds < FEW_SEEDS) ||
     (a.tier < 2 ? QUALITY_ORDER.indexOf(a.quality) - QUALITY_ORDER.indexOf(b.quality) : 0) ||
     a.dubbed - b.dubbed ||
     Math.min(b.headroom, PLENTY) - Math.min(a.headroom, PLENTY) ||
