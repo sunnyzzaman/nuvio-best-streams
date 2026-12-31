@@ -1,11 +1,11 @@
 // Best Streams, direct links: runs one provider of another plugin collection, checks its links and gives them
 // their place in the list of best-streams.js. Nuvio shows all parts of this repository in one tab.
 //
-// The manifest lists this file many times, with ids like "eclipsia.esvyl" or "eclipsia.hexion+eclipsia.karnis". Each entry
-// runs on its own, with its own 60 seconds, so one that hangs only loses its own links. Nuvio runs 10 at a time and makes
-// a new film wait for the leftovers of the last one, so there must be few entries, and only quick ones: providers that
-// delivered in our test stand alone, the others share an entry. The provider's code is fetched from its own
-// collection each time and is not copied here.
+// The manifest lists this file 8 times, with ids like "eclipsia.esvyl+eclipsia.evyrith". Each entry runs on its own,
+// with its own 60 seconds, and its links come when its slowest provider is done, so providers of similar speed share one.
+// Nuvio runs 10 entries at a time and makes a new film wait for the leftovers of the last one. With 9 entries in all,
+// one place is always free for the torrents of the next film. The provider's code is fetched from its own collection
+// each time and is not copied here.
 
 // jsDelivr serves files from GitHub; GitHub's own address stalled for a minute when several were fetched at once.
 var COLLECTIONS = {
@@ -16,6 +16,9 @@ var COLLECTIONS = {
 };
 var TMDB = 'https://api.themoviedb.org/3';
 var MAX_LINKS = 4; // per provider
+
+// These gave the right films in our test and mostly hide the file's name. An unnamed file of any other provider is "not checked".
+var PROVEN = ['111477', 'kryxalia', 'mavonyx', 'esvyl', 'evyrith', 'rynara', 'sylphera', '67movies', 'dahmermovies', 'ace', 'loki', 'hancock'];
 
 // --- The place in the list: the same key as in best-streams.js -------------------------------------
 // The app sorts by name, so each name starts with invisible characters: 3 bits each for the group, the quality,
@@ -83,6 +86,49 @@ function dubRank(languages, original) {
   return has('hi') ? 1 : has('bn') ? 2 : 3;
 }
 
+// --- Is it the right film? --------------------------------------------------------------------------
+// Some providers search a site by title and take the first hit when the film is not there: MoviesDrive gave the series
+// "Big Mouth" for "Big Buck Bunny". The file's real name, from its address or the server's answer, shows it.
+function decoded(text) { try { return decodeURIComponent(text); } catch (error) { return text; } }
+
+function squeezed(text) { // "Schindler's List" and "Schindlers.List" are the same
+  return ' ' + String(text || '').normalize('NFD').replace(/[\u0300-\u036f'’`]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+}
+
+function holdsTitle(name, titles) {
+  var words = squeezed(name);
+  return titles.some(function (title) {
+    var wanted = squeezed(title);
+    return wanted.trim() && (words.indexOf(wanted) >= 0 || (wanted.length > 9 && words.replace(/ /g, '').indexOf(wanted.replace(/ /g, '')) >= 0));
+  });
+}
+
+// true: right, false: wrong, null: the name does not tell.
+function isRight(name, film, season, episode) {
+  if (/\.(zip|rar|7z|tar|iso)$/i.test(name)) return false; // cannot be played
+  var marker = /\bS(\d{1,2})[ ._-]*E(\d{1,3})(?:-?E?(\d{1,3})\b)?/i.exec(name) || /\b(\d{1,2})x(\d{2,3})\b/i.exec(name);
+  if (marker && !season) return false;
+  if (marker && (+marker[1] !== +season || +episode < +marker[2] || +episode > +(marker[3] || marker[2]))) return false;
+  if (!film) return null;
+  var titled = holdsTitle(name, film.titles);
+  if (season) {
+    var before = marker ? squeezed(name.slice(0, marker.index)).trim() : '';
+    return titled && marker ? true : before && !titled && film.titles.length ? false : null;
+  }
+  var years = squeezed(name).match(/ (?:19|20)\d\d(?= )/g) || []; // a word of its own: not "1920x1080", not part of a code
+  years = years.map(function (year) { return year.trim(); });
+  years = years.filter(function (year) { return !film.titles.some(function (title) { return String(title).indexOf(year) >= 0; }); });
+  if (years.length && film.year && !years.some(function (year) { return Math.abs(year - film.year) <= 1; })) return false;
+  if (titled) return true;
+  return film.titles.length && (years.length || /\b(2160|1080|720|480)p\b|blu-?ray|web-?(dl|rip)|hdrip|dvdrip/i.test(name)) ? false : null;
+}
+
+function fileName(item) {
+  if (item.check.file) return item.check.file;
+  var last = decoded(item.link.url.split(/[?#]/)[0].split('/').pop());
+  return /\.(mkv|mp4|m4v|avi|mov|webm|ogv|ts|zip|rar|7z|tar|iso)$/i.test(last) ? last : '';
+}
+
 // --- Is the link alive? ----------------------------------------------------------------------------
 // Gives null for a dead link. A playlist also tells its real quality and the languages of its sound.
 async function check(link) {
@@ -94,14 +140,16 @@ async function check(link) {
   if ([401, 403, 405, 429].indexOf(answer.status) >= 0) return { sure: false }; // may still accept the player
   if (!answer.ok) return null;
   var body = await answer.text();
+  function header(name) { return String(answer.headers.get(name) || ''); }
   if (/^\s*#EXTM3U/.test(body)) {
     var best = 0, quality = null, sizes = /RESOLUTION=(\d+)x(\d+)/g, size;
     while ((size = sizes.exec(body))) if (+size[1] > best) { best = +size[1]; quality = qualityOfSize(+size[1], +size[2]); }
     var sounds = (body.match(/#EXT-X-MEDIA:[^\n]*TYPE=AUDIO[^\n]*/g) || []).join(' ');
     return { sure: true, quality: quality, languages: (sounds.match(/LANGUAGE="?[a-z]{2}/gi) || []).map(function (l) { return l.slice(-2).toLowerCase(); }) };
   }
-  if (isList || /text\/html|json/i.test(answer.headers.get('content-type') || '') || /^\s*</.test(body)) return null;
-  return { sure: true };
+  if (isList || /text\/html|json/i.test(header('content-type')) || /^\s*</.test(body)) return null;
+  var named = /filename\*=[^']*'[^']*'([^;]+)/i.exec(header('content-disposition')) || /filename="?([^";]+)/i.exec(header('content-disposition'));
+  return { sure: true, file: named ? decoded(named[1]) : '', bytes: +(/\/(\d+)\s*$/.exec(header('content-range')) || [])[1] || 0 };
 }
 
 // --- Running the provider ---------------------------------------------------------------------------
@@ -125,14 +173,22 @@ function start(code) { // in the same way as the app does it
   return module.exports.getStreams || globalThis.getStreams;
 }
 
-// Only asked when a link names a language that could be the film's own.
-async function originalLanguage(id, type) {
+// Only asked when there are links to compare. null when it is not known.
+async function askFilm(id, type) {
   try {
     var key = typeof TMDB_API_KEY === 'string' ? TMDB_API_KEY.trim() : '';
-    if (!key || !/^\d+$/.test(id)) return '';
-    return JSON.parse(await getText(TMDB + (type === 'movie' ? '/movie/' : '/tv/') + id + '?api_key=' + encodeURIComponent(key))).original_language || '';
+    if (!key || !/^\d+$/.test(id)) return null;
+    var film = JSON.parse(await getText(TMDB + (type === 'movie' ? '/movie/' : '/tv/') + id + '?append_to_response=alternative_titles&api_key=' + encodeURIComponent(key)));
+    var others = film.alternative_titles || {};
+    return {
+      titles: [film.title, film.name, film.original_title, film.original_name].concat((others.titles || others.results || []).map(function (t) { return t.title; }))
+        .filter(function (title) { return squeezed(title).trim(); }),
+      year: +String(film.release_date || '').slice(0, 4) || 0,
+      minutes: type === 'movie' ? film.runtime || 0 : 0,
+      language: film.original_language || '',
+    };
   } catch (error) {
-    return '';
+    return null;
   }
 }
 
@@ -158,12 +214,21 @@ async function linksOf(name, id, mediaType, season, episode) {
   links = links.sort(byQuality).slice(0, MAX_LINKS * 2);
   await Promise.all(links.map(async function (item) { item.check = await check(item.link).catch(function () { return null; }); }));
   links = links.filter(function (item) { return item.check; });
+  var alive = links.length;
+  var film = alive ? await askFilm(id, mediaType) : null;
+  links = links.filter(function (item) {
+    var file = fileName(item);
+    var right = file ? isRight(file, film, mediaType === 'movie' ? 0 : season, episode) : null;
+    if (right === null && PROVEN.indexOf(parts[1]) < 0) item.check.sure = false;
+    var tooSmall = item.check.bytes && film && item.check.bytes < film.minutes * 60 * 12500; // 100 kbit/s: a trailer or a piece
+    return right !== false && !tooSmall;
+  });
   links.forEach(function (item) {
     item.quality = item.check.quality || item.quality || 'Unknown quality';
     if (item.check.languages && item.check.languages.length) item.languages = item.check.languages;
   });
-  var original = links.some(function (item) { return dubRank(item.languages, '') > 0; }) ? await originalLanguage(id, mediaType) : '';
-  console.log('Best Streams: ' + name + ' gave ' + (found || []).length + ', alive ' + links.length);
+  var original = film ? film.language : '';
+  console.log('Best Streams: ' + name + ' gave ' + (found || []).length + ', alive ' + alive + ', right ' + links.length);
   return links.sort(byQuality).slice(0, MAX_LINKS).map(function (item, place) {
     var link = item.link;
     var dubbed = dubRank(item.languages, original);
