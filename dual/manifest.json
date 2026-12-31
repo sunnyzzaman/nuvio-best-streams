@@ -1,0 +1,10 @@
+{
+  "name": "Dual Audio",
+  "version": "1.6.0",
+  "description": "Files with Hindi and at least one other language, best stream first. Belongs to Best Streams.",
+  "scrapers": [
+    {"id": "dual~torrents", "name": "Dual Audio", "description": "Torrents: Torrentio + Meteor", "version": "1.6.0", "filename": "https://sunnyzzaman.github.io/nuvio-best-streams/best-streams.js", "supportedTypes": ["movie", "tv"], "contentLanguage": ["en"]},
+    {"id": "dual~eclipsia.hexion+eclipsia.karnis+eclipsia.solunix+eclipsia.vornix+eclipsia.qyrvaen+eclipsia.jhaeros+eclipsia.nyxora+eclipsia.kolvyra+eclipsia.phraxis+scraply.4khdhub+scraply.moviesbazar+scraply.ssrmovies+scraply.filmnox+scraply.pixeldrain", "name": "Dual Audio", "description": "Direct links: 4kHdHub (Eclipsia), Castle (Eclipsia), VegaMovies (HC & VC) (Eclipsia), MoviesDrive (Eclipsia), HdHub4u (Eclipsia), MovieLinkBD (Eclipsia), Fojik (Eclipsia), OttBangla (Eclipsia), Play4u (Eclipsia), 4KHDHub (Scraply), MoviesBazar (Scraply), SSRmovies (Scraply), FilmNox (Scraply), Pixeldrain (Scraply)", "version": "1.6.0", "filename": "https://sunnyzzaman.github.io/nuvio-best-streams/direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "dual~eclipsia.vornix+eclipsia.qyrvaen+eclipsia.hexion", "name": "Dual Audio", "description": "Direct links: MoviesDrive (Eclipsia), HdHub4u (Eclipsia), 4kHdHub (Eclipsia)", "version": "1.6.0", "filename": "https://sunnyzzaman.github.io/nuvio-best-streams/direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["desktop"]}
+  ]
+}

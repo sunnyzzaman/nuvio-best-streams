@@ -92,16 +92,67 @@ function flagsOf(language) {
   });
 }
 
+// Words for a language in a release's name. Flags are less sure: Torrentio's often stand for subtitles.
+var WORDS = {
+  hi: /\b(hindi|hin)\b/gi, en: /\b(english|eng)\b/gi, bn: /\b(bangla|bengali)\b/gi, ta: /\b(tamil|tam)\b/gi, te: /\b(telugu|tel)\b/gi,
+  ml: /\b(malayalam|mal)\b/gi, kn: /\b(kannada|kan)\b/gi, pa: /\bpunjabi\b/gi, mr: /\bmarathi\b/gi, gu: /\bgujarati\b/gi,
+  ko: /\b(korean|kor)\b/gi, ja: /\b(japanese|jap|jpn)\b/gi, zh: /\b(chinese|chi|mandarin|cantonese)\b/gi, cn: /\b(chinese|chi|mandarin|cantonese)\b/gi,
+  es: /\b(spanish|spa)\b/gi, fr: /\b(french|fre)\b/gi, de: /\b(german|ger)\b/gi, it: /\b(italian|ita)\b/gi, tr: /\b(turkish|tur)\b/gi,
+  ru: /\b(russian|rus)\b/gi, th: /\bthai\b/gi, pt: /\b(portuguese|por)\b/gi,
+};
+var INDIAN = ['hi', 'bn', 'ta', 'te', 'ml', 'kn', 'pa', 'mr', 'gu'];
+// "English Subs" and "Sub (Rus Eng)" are no sound; "ESub" names no language here.
+var SUBTITLES = /\b(english|eng|hindi|hin)[\s._-]*(soft|hard|hc)?[\s._-]*sub(title)?(s|bed)?\b|\bsub(title)?s?\b[\s._:]*(\([^)]*\)|\[[^\]]*\]|((rus|ukr|eng|english|hin|hindi)\b[\s.,+\/&]*)+)/gi;
+
+// Does the release's name say that it has this sound? Words of the film's own title do not count.
+function names(item, language, title) {
+  var words = (item.torrent + ' ' + item.file).replace(/_/g, ' ').replace(SUBTITLES, ' ');
+  return Boolean(WORDS[language]) && addsNews(WORDS[language], words, title.names);
+}
+
 // 0: original, English, several languages or nothing said. Only dubbed: 1 Hindi, 2 Bangla, 3 anything else.
 var OTHER_INDIAN = /\b(tamil|telugu|malayalam|kannada|punjabi|marathi|gujarati|bangla|bengali)\b/i;
-
-function dubRank(item, originalLanguage) {
+function dubRank(item, title) {
+  var original = title.language;
   function has(language) { return flagsOf(language).some(function (flag) { return item.flags.indexOf(flag) >= 0; }); }
-  if (!item.flags.length || item.severalLanguages || has('en') || (originalLanguage && has(originalLanguage))) return 0;
+  if (item.severalLanguages) return 0;
+  if (!item.flags.length) { // "Tamil HQ HDRip" without a flag
+    if (!original || names(item, 'en', title) || names(item, original, title)) return 0;
+    var spoken = INDIAN.filter(function (language) { return names(item, language, title); });
+    return !spoken.length ? 0 : spoken.indexOf('hi') >= 0 ? 1 : spoken.indexOf('bn') >= 0 ? 2 : 3;
+  }
+  if (has('en') || (original && has(original))) return 0;
   var words = (item.torrent + ' ' + item.file).replace(/_/g, ' ');
   // The Indian flag stands for every language of India, so the name decides when it says more.
   if (/\bhindi\b/i.test(words) || (has('hi') && !OTHER_INDIAN.test(words))) return 1;
   return /\b(bangla|bengali)\b/i.test(words) || item.flags.indexOf(flagsOf('bd')[0]) >= 0 ? 2 : 3;
+}
+
+// --- The second tab, "Dual Audio" (dual/manifest.json): files with Hindi and at least one other language ------
+// The same file runs there under an id that starts with "dual~" and shows only such releases.
+function isDualTab() { return typeof SCRAPER_ID !== 'undefined' && /(^|:)dual~/.test(String(SCRAPER_ID)); }
+
+// Sets item.dual and the words for it. 3: Hindi with English or the film's own language, 2: Hindi with another language,
+// 1: only the add-on's list of sounds says so, 0: no.
+var LANGUAGE_NAMES = { en: 'English', bn: 'Bangla', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', pa: 'Punjabi', mr: 'Marathi', gu: 'Gujarati',
+  ko: 'Korean', ja: 'Japanese', zh: 'Chinese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', tr: 'Turkish', ru: 'Russian', th: 'Thai', pt: 'Portuguese' };
+function readDual(item, title) {
+  var original = title.language === 'cn' ? 'zh' : title.language;
+  if (names(item, 'hi', title)) {
+    var others = Object.keys(LANGUAGE_NAMES).filter(function (language) { return names(item, language, title); });
+    if (!others.length && item.severalLanguages) others = [original === 'hi' || !LANGUAGE_NAMES[original] ? 'en' : original]; // "Dual Audio Hindi"
+    if (!others.length) return;
+    var known = ['en', original].filter(function (language, n, all) { return others.indexOf(language) >= 0 && all.indexOf(language) === n; });
+    item.dual = known.length ? 3 : 2;
+    item.dualText = 'Hindi + ' + (known.length ? known : others.slice(0, 1)).map(function (language) { return LANGUAGE_NAMES[language]; }).join(' + ');
+    return;
+  }
+  // The Indian flag stands for every language of India, so a name with Tamil only is no sign of Hindi.
+  var india = flagsOf('in')[0];
+  if (item.sounds.indexOf(india) < 0 || INDIAN.some(function (language) { return names(item, language, title); })) return;
+  if (!item.sounds.some(function (flag) { return flag !== india; })) return;
+  item.dual = 1;
+  item.dualText = 'probably Hindi' + (item.sounds.indexOf(flagsOf('gb')[0]) >= 0 ? ' + English' : ' and others');
 }
 
 // --- Reading one add-on result --------------------------------------------------------------------
@@ -185,7 +236,12 @@ function readStream(stream, source, type) {
     .join(' ')
     .match(/(\uD83C[\uDDE6-\uDDFF]){2}/g) || [];
 
+  // Meteor's line with 🌐 and Comet's with 🌎 list the sound. Torrentio mixes sound and subtitles.
+  var sounds = lines.filter(function (line) { return /^\s*(🌐|🌎)/.test(line); }).join(' ').match(/(\uD83C[\uDDE6-\uDDFF]){2}/g) || [];
+
   return {
+    sounds: sounds,
+    dual: 0,
     hash: hash,
     index: Number.isInteger(stream.fileIdx) && stream.fileIdx >= 0 && stream.fileIdx < 100000 ? stream.fileIdx : null,
     file: file,
@@ -306,6 +362,7 @@ function isCollection(name, ownTitle) {
 function fillGaps(kept, other) {
   if (kept.quality === 'Unknown quality') kept.quality = other.quality;
   kept.is3d = Math.max(kept.is3d, other.is3d);
+  if (other.dual > kept.dual) { kept.dual = other.dual; kept.dualText = other.dualText; }
   if (!kept.flags.length) {
     kept.flags = other.flags;
     kept.severalLanguages = other.severalLanguages;
@@ -524,7 +581,7 @@ function oneLine(text) {
 
 function toResult(item, position) {
   return {
-    name: sortKey(item, position) + LABELS[item.tier] + ' · ' + item.quality + (item.is3d ? ' 3D' : '') + ' · ' +
+    name: sortKey(item, position) + LABELS[item.tier] + ' · ' + item.quality + (item.is3d ? ' 3D' : '') + ' · ' + (isDualTab() ? item.dualText + ' · ' : '') +
       item.seeds + (item.seeds === 1 ? ' seed' : ' seeds') + ' · ' + sizeText(item.bytes),
     // The app prints "quality • size • language" under the name. The name has those facts already, so
     // the second line shows which release it is.
@@ -539,6 +596,7 @@ function toResult(item, position) {
 // The app drops a plugin's error text, so a problem is shown as one row. Its address is not a valid
 // torrent, which makes the app show the row but never play it.
 function problem(message) {
+  if (isDualTab()) return []; // Best Streams says it already
   console.error('Best Streams: ' + message);
   return [{ name: '\ufeff'.repeat(18) + 'Problem: ' + message, url: 'torrent://none' }]; // last, below any direct links
 }
@@ -561,8 +619,10 @@ async function getStreams(id, mediaType, season, episode) {
   }
 
   var path = type === 'movie' ? 'movie/' + title.imdbId : 'series/' + title.imdbId + ':' + season + ':' + episode;
+  // The second tab asks two only: they had all 30 such releases of our test film, and the servers refuse when asked too often.
+  var none = { source: '', items: [] };
   var answers = await Promise.all([askAddon('Meteor', METEOR, path, type), askAddon('Torrentio', TORRENTIO, path, type),
-    askAddon('TorrentsDB', TORRENTSDB, path, type), askAddon('Comet', COMET, path, type)]);
+    isDualTab() ? none : askAddon('TorrentsDB', TORRENTSDB, path, type), isDualTab() ? none : askAddon('Comet', COMET, path, type)]);
   var down = [answers[1], answers[0], answers[2], answers[3]].filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
   if (down.length === answers.length) return problem(areDown(down) + '. Wait a few minutes, then refresh.');
 
@@ -584,11 +644,12 @@ async function getStreams(id, mediaType, season, episode) {
   // Running time: TMDB's (not for specials, which have any length), else the middle one Meteor measured.
   var knownSeconds = (type === 'series' && season === 0 ? 0 : title.seconds) ||
     median(items.map(function (i) { return i.seconds; }).filter(Boolean));
+  items.forEach(function (item) { readDual(item, title); });
   var ranked = merge(items, function (torrent) {
     return type === 'movie' && isCollection(torrent, title.names);
-  }).filter(function (item) { return item.seeds > 0; });
+  }).filter(function (item) { return item.seeds > 0 && (!isDualTab() || item.dual); });
   ranked.forEach(function (item) {
-    item.dubbed = dubRank(item, title.language);
+    item.dubbed = isDualTab() ? 3 - item.dual : dubRank(item, title);
     rate(item, type, knownSeconds);
   });
   ranked.sort(compare);
@@ -598,7 +659,7 @@ async function getStreams(id, mediaType, season, episode) {
     return perQuality[item.quality] <= MAX_PER_QUALITY;
   }).slice(0, MAX_RESULTS);
 
-  console.log('Best Streams: ' + title.imdbId + ' Meteor ' + answers[0].items.length + ', Torrentio ' +
+  console.log((isDualTab() ? 'Dual Audio: ' : 'Best Streams: ') + title.imdbId + ' Meteor ' + answers[0].items.length + ', Torrentio ' +
     answers[1].items.length + ', TorrentsDB ' + answers[2].items.length + ', Comet ' + answers[3].items.length + ', shown ' + ranked.length);
   if (!ranked.length && down.length) return problem(areDown(down) + ', and the rest has nothing that plays.');
   if (!ranked.length && (found.length || answers.some(function (a) { return a.unusable || a.items.length; }))) {

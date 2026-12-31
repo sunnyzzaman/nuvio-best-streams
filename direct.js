@@ -1,11 +1,13 @@
 // Best Streams, direct links: runs one provider of another plugin collection, checks its links and gives them
 // their place in the list of best-streams.js. Nuvio shows all parts of this repository in one tab.
 //
-// The manifest lists this file 8 times, with ids like "eclipsia.esvyl+eclipsia.evyrith". Each entry runs on its own,
-// with its own 60 seconds, and its links come when its slowest provider is done, so providers of similar speed share one.
-// Nuvio runs 10 entries at a time and makes a new film wait for the leftovers of the last one. With 9 entries in all,
-// one place is free for the torrents of the next film. The provider's code is fetched from its own collection
-// each time and is not copied here.
+// Each entry of the manifests has an id like "eclipsia.esvyl+eclipsia.evyrith", runs on its own, with its own 60 seconds, and its
+// links come when its slowest provider is done, so providers of similar speed share one. Nuvio runs 10 entries at a time and
+// makes a new film wait for the leftovers of the last one, so both tabs together have 10, and one of them always ends at once:
+// "indian~..." works only for films and series in an Indian language, "dual~..." (the tab "Dual Audio", dual/manifest.json) only for the others.
+// The laptop app runs all plugins on one single thread, where 43 providers held up the torrents for 4 to 7 s (measured 2026-12-31). It
+// gets a few light ones only ("supportedPlatforms"), which cost Best Streams nothing.
+// The provider's code is fetched from its own collection each time and is not copied here.
 
 // jsDelivr serves files from GitHub; GitHub's own address stalled for a minute when several were fetched at once.
 var COLLECTIONS = {
@@ -65,6 +67,8 @@ var LANGUAGES = [ // code, words, flags
   ['id', /\bindonesian?\b/i, 'ID'], ['pl', /\bpolish\b/i, 'PL'], ['th', /\bthai\b/i, 'TH'], ['ur', /\burdu\b/i, 'PK'],
 ];
 
+var INDIAN = ['hi', 'bn', 'ta', 'te', 'ml', 'kn', 'pa', 'mr', 'gu'];
+
 function flag(country) {
   return String.fromCodePoint(country.charCodeAt(0) + 0x1f1a5, country.charCodeAt(1) + 0x1f1a5);
 }
@@ -77,6 +81,30 @@ function languagesOf(text) {
   return LANGUAGES.filter(function (l) {
     return l[1].test(sound) || (l[2] && l[2].split(' ').some(function (c) { return sound.indexOf(flag(c)) >= 0; }));
   }).map(function (l) { return l[0]; });
+}
+
+// Text without the film's own title ("The French Dispatch" is not French) and without "English subs".
+function withoutTitle(text, film) {
+  var words = squeezed(text).replace(/ (english|eng|hindi|hin) (soft|hard|hc)? ?sub(title)?(s|bed)?(?= )/g, ' ');
+  (film ? film.titles : []).forEach(function (title) { words = words.split(squeezed(title)).join(' '); });
+  return words;
+}
+
+// For the tab "Dual Audio": '' or for example "Hindi + English": Hindi and at least one other language. A playlist's own list of sounds
+// is the best proof, then the names.
+var NAMES = { en: 'English', bn: 'Bangla', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', tr: 'Turkish',
+  de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ru: 'Russian', th: 'Thai', ur: 'Urdu' };
+function dualText(item, film) {
+  var original = film ? film.language : '';
+  var heard = item.check.languages || [];
+  var words = heard.length ? '' : withoutTitle([item.link.name, item.link.title, item.link.quality, item.link.language, fileName(item)].filter(Boolean).join(' '), film);
+  function says(language) { return heard.indexOf(language) >= 0 || LANGUAGES.some(function (l) { return l[0] === language && l[1].test(words); }); }
+  if (!says('hi')) return '';
+  var others = Object.keys(NAMES).filter(says);
+  if (!others.length && / (dual|multi) /.test(words)) others = [NAMES[original] ? original : 'en']; // "Dual Audio Hindi"
+  if (!others.length) return '';
+  var known = ['en', original].filter(function (language, n, all) { return others.indexOf(language) >= 0 && all.indexOf(language) === n; });
+  return 'Hindi + ' + (known.length ? known : others.slice(0, 1)).map(function (language) { return NAMES[language]; }).join(' + ');
 }
 
 // 0 original or English or not said, 1 Hindi, 2 Bangla, 3 another language: the user's order.
@@ -193,7 +221,7 @@ async function askFilm(id, type) {
   }
 }
 
-async function linksOf(name, id, mediaType, season, episode) {
+async function linksOf(name, asked, dual, id, mediaType, season, episode) {
   var parts = name.split('.');
   var found;
   try {
@@ -212,11 +240,11 @@ async function linksOf(name, id, mediaType, season, episode) {
     return { link: link, quality: qualityOf(clean(link.quality)) || qualityOf(clean(words)), languages: languagesOf(words) };
   });
   function byQuality(a, b) { return QUALITY_ORDER.indexOf(a.quality || 'Unknown quality') - QUALITY_ORDER.indexOf(b.quality || 'Unknown quality'); }
-  links = links.sort(byQuality).slice(0, MAX_LINKS * 2);
+  links = links.sort(byQuality).slice(0, MAX_LINKS * (dual ? 4 : 2));
   await Promise.all(links.map(async function (item) { item.check = await check(item.link).catch(function () { return null; }); }));
   links = links.filter(function (item) { return item.check; });
   var alive = links.length;
-  var film = alive ? await askFilm(id, mediaType) : null;
+  var film = alive ? await asked() : null;
   links = links.filter(function (item) {
     var file = fileName(item);
     var right = file ? isRight(file, film, mediaType === 'movie' ? 0 : season, episode) : null;
@@ -227,17 +255,20 @@ async function linksOf(name, id, mediaType, season, episode) {
   links.forEach(function (item) {
     item.quality = item.check.quality || item.quality || 'Unknown quality';
     if (item.check.languages && item.check.languages.length) item.languages = item.check.languages;
+    else if (!item.languages.length) item.languages = languagesOf(withoutTitle(fileName(item), film));
+    if (dual) item.dual = dualText(item, film);
   });
+  if (dual) links = links.filter(function (item) { return item.dual; });
   var original = film ? film.language : '';
   console.log('Best Streams: ' + name + ' gave ' + (found || []).length + ', alive ' + alive + ', right ' + links.length);
   return links.sort(byQuality).slice(0, MAX_LINKS).map(function (item, place) {
     var link = item.link;
-    var dubbed = dubRank(item.languages, original);
+    var dubbed = dual ? (item.dual.indexOf('English') < 0 && item.dual.indexOf(NAMES[original] || '-') < 0 ? 1 : 0) : dubRank(item.languages, original);
     var group = dubbed === 3 ? OTHER_LANGUAGE : item.check.sure ? CHECKED : UNSURE;
     var size = /^[\d.,]+\s*[KMGT]i?B$/i.test(clean(link.size)) ? clean(link.size) : '';
     return Object.assign({}, link, {
       name: sortKey(group, group === UNSURE ? 6 : QUALITY_ORDER.indexOf(item.quality), dubbed, 0, place) +
-        [item.check.sure ? 'Direct' : 'Direct, not checked', item.quality, dubbed ? ['Hindi', 'Bangla', 'other language'][dubbed - 1] : '', size]
+        [item.check.sure ? 'Direct' : 'Direct, not checked', item.quality, dual ? item.dual : dubbed ? ['Hindi', 'Bangla', 'other language'][dubbed - 1] : '', size]
           .filter(Boolean).join(' · '),
       title: undefined,
       quality: Array.from(parts[1] + ': ' + (clean(link.title) || clean(link.name))).slice(0, 100).join(''),
@@ -248,9 +279,16 @@ async function linksOf(name, id, mediaType, season, episode) {
 }
 
 async function getStreams(id, mediaType, season, episode) {
-  var names = String(SCRAPER_ID).split(':').pop().split('+'); // "<address of the manifest>:eclipsia.esvyl"
+  var entry = /^(?:(dual|indian)~)?(.*)$/.exec(String(SCRAPER_ID).split(':').pop()); // "<address of the manifest>:eclipsia.esvyl"
+  var names = entry[2].split('+');
+  var film = null;
+  function asked() { return film || (film = askFilm(id, mediaType)); } // once for all providers
+  if (entry[1]) {
+    var known = await asked();
+    if ((known !== null && INDIAN.indexOf(known.language) >= 0) !== (entry[1] === 'indian')) return [];
+  }
   var lists = await Promise.all(names.map(function (name) {
-    return linksOf(name, id, mediaType, season, episode).catch(function (error) {
+    return linksOf(name, asked, entry[1] === 'dual', id, mediaType, season, episode).catch(function (error) {
       console.warn('Best Streams: ' + name + ' failed: ' + (error && error.message));
       return [];
     });

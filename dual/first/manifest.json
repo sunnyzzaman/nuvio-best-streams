@@ -1,0 +1,14 @@
+{
+  "id": "com.github.sunnyzzaman.dual-audio-first",
+  "version": "1.0.0",
+  "name": "Dual Audio",
+  "description": "Empty on purpose. Put it second in the list of add-ons and the tab \"Dual Audio\" comes second.",
+  "resources": [
+    "stream"
+  ],
+  "types": [
+    "movie",
+    "series"
+  ],
+  "catalogs": []
+}
