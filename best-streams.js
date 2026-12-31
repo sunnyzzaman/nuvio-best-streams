@@ -111,13 +111,14 @@ function names(item, language, title) {
 }
 
 // 0: original, English, several languages or nothing said. Only dubbed: 1 Hindi, 2 Bangla, 3 anything else.
+var ANY_INDIAN = /\b(hindi|hin|bangla|bengali|tamil|tam|telugu|tel|malayalam|mal|kannada|kan|punjabi|marathi|gujarati)\b/i;
 var OTHER_INDIAN = /\b(tamil|telugu|malayalam|kannada|punjabi|marathi|gujarati|bangla|bengali)\b/i;
 function dubRank(item, title) {
   var original = title.language;
   function has(language) { return flagsOf(language).some(function (flag) { return item.flags.indexOf(flag) >= 0; }); }
   if (item.severalLanguages) return 0;
   if (!item.flags.length) { // "Tamil HQ HDRip" without a flag
-    if (!original || names(item, 'en', title) || names(item, original, title)) return 0;
+    if (!original || !ANY_INDIAN.test((item.torrent + ' ' + item.file).replace(/_/g, ' ')) || names(item, 'en', title) || names(item, original, title)) return 0;
     var spoken = INDIAN.filter(function (language) { return names(item, language, title); });
     return !spoken.length ? 0 : spoken.indexOf('hi') >= 0 ? 1 : spoken.indexOf('bn') >= 0 ? 2 : 3;
   }
@@ -129,8 +130,8 @@ function dubRank(item, title) {
 }
 
 // --- The second tab, "Dual Audio" (dual/manifest.json): files with Hindi and at least one other language ------
-// The same file runs there under an id that starts with "dual~" and shows only such releases.
-function isDualTab() { return typeof SCRAPER_ID !== 'undefined' && /(^|:)dual~/.test(String(SCRAPER_ID)); }
+// The same file runs there under an id with "dual~" and shows only such releases.
+function isDualTab() { return typeof SCRAPER_ID !== 'undefined' && /(^|:)(later~)?dual~/.test(String(SCRAPER_ID)); }
 
 // Sets item.dual and the words for it. 3: Hindi with English or the film's own language, 2: Hindi with another language,
 // 1: only the add-on's list of sounds says so, 0: no.
@@ -472,13 +473,17 @@ function parseStreams(text) {
   throw new Error('unreadable answer');
 }
 
+function readAll(source, streams, type) {
+  var torrents = streams.map(function (s) { return readStream(s, source, type); }).filter(Boolean);
+  var items = torrents.filter(function (item) { return item !== UNUSABLE; });
+  return { source: source, items: items, unusable: torrents.length - items.length };
+}
+
 async function askAddon(source, base, path, type) {
   try {
     var streams = parseStreams(await getText(base + '/stream/' + path + '.json'));
     if (!Array.isArray(streams)) throw new Error('unexpected answer');
-    var torrents = streams.map(function (s) { return readStream(s, source, type); }).filter(Boolean);
-    var items = torrents.filter(function (item) { return item !== UNUSABLE; });
-    return { source: source, items: items, unusable: torrents.length - items.length };
+    return isDualTab() ? { source: source, streams: streams } : readAll(source, streams, type);
   } catch (error) {
     console.error('Best Streams: ' + source + ' failed: ' + error.message);
     return { source: source, items: [], unusable: 0, failed: true };
@@ -601,10 +606,36 @@ function problem(message) {
   return [{ name: '\ufeff'.repeat(18) + 'Problem: ' + message, url: 'torrent://none' }]; // last, below any direct links
 }
 
+// The laptop app runs all plugins on one thread, so work for the second tab holds up the first. It therefore reads only torrents for which
+// one of the sources mentions Hindi, several languages or India (seeds and file numbers then still come from both).
+var MAYBE_DUAL = /hindi|\bhin\b|dual|multi|\uD83C\uDDEE\uD83C\uDDF3/i;
+function readDualOnly(answers, type) {
+  function hash(stream) { return stream && typeof stream === 'object' ? String(stream.infoHash || '').trim().toLowerCase() : ''; }
+  var wanted = {};
+  answers.forEach(function (answer) {
+    (answer.streams || []).forEach(function (stream) {
+      if (!hash(stream) || wanted[hash(stream)]) return;
+      var hints = stream.behaviorHints || {};
+      if (MAYBE_DUAL.test([stream.title, stream.description, hints.filename, hints.folderName].join(' ').replace(/_/g, ' '))) wanted[hash(stream)] = true;
+    });
+  });
+  return answers.map(function (answer) {
+    return answer.streams ? readAll(answer.source, answer.streams.filter(function (stream) { return wanted[hash(stream)]; }), type) : answer;
+  });
+}
+
+// "later~" in the id, only on the laptop: its app runs all plugins on one thread and needs about 1 s of it to hand over the answers for a
+// popular film. The torrents of Best Streams get that time for themselves. The same in direct.js.
+function waitForFirst() {
+  var wait = typeof SCRAPER_ID !== 'undefined' && /(^|:)later~/.test(String(SCRAPER_ID)) && typeof setTimeout === 'function';
+  return wait ? new Promise(function (done) { setTimeout(done, 2500); }) : null;
+}
+
 async function getStreams(id, mediaType, season, episode) {
   var type = mediaType === 'movie' ? 'movie' : 'series';
   if (type === 'series' && (season == null || episode == null)) return [];
 
+  await waitForFirst();
   var given = /^(?:tmdb:)?(tt\d+|\d+)/.exec(String(id).trim());
   if (!given) return problem('this title has no TMDB or IMDb number. Use the Torrentio or Meteor list.');
   var title = onlyId(given[1]);
@@ -619,10 +650,11 @@ async function getStreams(id, mediaType, season, episode) {
   }
 
   var path = type === 'movie' ? 'movie/' + title.imdbId : 'series/' + title.imdbId + ':' + season + ':' + episode;
-  // The second tab asks two only: they had all 30 such releases of our test film, and the servers refuse when asked too often.
+  // The second tab asks two only: they had all 34 such releases of our test film, and the servers refuse when asked too often.
   var none = { source: '', items: [] };
   var answers = await Promise.all([askAddon('Meteor', METEOR, path, type), askAddon('Torrentio', TORRENTIO, path, type),
     isDualTab() ? none : askAddon('TorrentsDB', TORRENTSDB, path, type), isDualTab() ? none : askAddon('Comet', COMET, path, type)]);
+  if (isDualTab()) answers = readDualOnly(answers, type);
   var down = [answers[1], answers[0], answers[2], answers[3]].filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
   if (down.length === answers.length) return problem(areDown(down) + '. Wait a few minutes, then refresh.');
 
@@ -644,7 +676,7 @@ async function getStreams(id, mediaType, season, episode) {
   // Running time: TMDB's (not for specials, which have any length), else the middle one Meteor measured.
   var knownSeconds = (type === 'series' && season === 0 ? 0 : title.seconds) ||
     median(items.map(function (i) { return i.seconds; }).filter(Boolean));
-  items.forEach(function (item) { readDual(item, title); });
+  if (isDualTab()) items.forEach(function (item) { readDual(item, title); });
   var ranked = merge(items, function (torrent) {
     return type === 'movie' && isCollection(torrent, title.names);
   }).filter(function (item) { return item.seeds > 0 && (!isDualTab() || item.dual); });

@@ -6,7 +6,7 @@
 // makes a new film wait for the leftovers of the last one, so both tabs together have 10, and one of them always ends at once:
 // "indian~..." works only for films and series in an Indian language, "dual~..." (the tab "Dual Audio", dual/manifest.json) only for the others.
 // The laptop app runs all plugins on one single thread, where 43 providers held up the torrents for 4 to 7 s (measured 2026-12-31). It
-// gets a few light ones only ("supportedPlatforms"), which cost Best Streams nothing.
+// gets a few light ones only ("supportedPlatforms"), and those wait 2.5 s for the torrents of Best Streams ("later~" in the id).
 // The provider's code is fetched from its own collection each time and is not copied here.
 
 // jsDelivr serves files from GitHub; GitHub's own address stalled for a minute when several were fetched at once.
@@ -263,8 +263,10 @@ async function linksOf(name, asked, dual, id, mediaType, season, episode) {
   console.log('Best Streams: ' + name + ' gave ' + (found || []).length + ', alive ' + alive + ', right ' + links.length);
   return links.sort(byQuality).slice(0, MAX_LINKS).map(function (item, place) {
     var link = item.link;
-    var dubbed = dual ? (item.dual.indexOf('English') < 0 && item.dual.indexOf(NAMES[original] || '-') < 0 ? 1 : 0) : dubRank(item.languages, original);
-    var group = dubbed === 3 ? OTHER_LANGUAGE : item.check.sure ? CHECKED : UNSURE;
+    // In the tab "Dual Audio": streams whose playlist lists both sounds come before files that only have the right name; those hosts refuse often.
+    var known = item.dual && (item.dual.indexOf('English') >= 0 || item.dual.indexOf(NAMES[original] || '-') >= 0);
+    var dubbed = dual ? (known ? 0 : 2) + ((item.check.languages || []).length ? 0 : 1) : dubRank(item.languages, original);
+    var group = dubbed === 3 && !dual ? OTHER_LANGUAGE : item.check.sure ? CHECKED : UNSURE;
     var size = /^[\d.,]+\s*[KMGT]i?B$/i.test(clean(link.size)) ? clean(link.size) : '';
     return Object.assign({}, link, {
       name: sortKey(group, group === UNSURE ? 6 : QUALITY_ORDER.indexOf(item.quality), dubbed, 0, place) +
@@ -278,10 +280,17 @@ async function linksOf(name, asked, dual, id, mediaType, season, episode) {
   });
 }
 
+// "later~" in the id, only on the laptop: the torrents of Best Streams go first, see best-streams.js.
+function waitForFirst() {
+  var wait = /(^|:)later~/.test(String(SCRAPER_ID)) && typeof setTimeout === 'function';
+  return wait ? new Promise(function (done) { setTimeout(done, 2500); }) : null;
+}
+
 async function getStreams(id, mediaType, season, episode) {
-  var entry = /^(?:(dual|indian)~)?(.*)$/.exec(String(SCRAPER_ID).split(':').pop()); // "<address of the manifest>:eclipsia.esvyl"
+  var entry = /^(?:later~)?(?:(dual|indian)~)?(.*)$/.exec(String(SCRAPER_ID).split(':').pop()); // "<address of the manifest>:eclipsia.esvyl"
   var names = entry[2].split('+');
   var film = null;
+  await waitForFirst();
   function asked() { return film || (film = askFilm(id, mediaType)); } // once for all providers
   if (entry[1]) {
     var known = await asked();
