@@ -5,7 +5,8 @@
 //  - fetch() never rejects: a failed request gives ok=false, status=0.
 //  - The app waits for every started request and timer before it shows anything, so a timeout made with
 //    setTimeout would only make every search slower. There is none here on purpose.
-//  - The app sorts results by name, so the rank must be the first thing in the name.
+//  - The app sorts results by name, so each name starts with an invisible key. direct.js uses the same key for the
+//    links of other plugins; Nuvio shows both files' results in one tab, in the order of these keys.
 
 var TORRENTIO = 'https://torrentio.strem.fun/sort=seeders';
 var METEOR = 'https://meteorfortheweebs.midnightignite.me';
@@ -14,7 +15,7 @@ var COMET = 'https://comet.feels.legal';
 var TMDB = 'https://api.themoviedb.org/3';
 var WIKIDATA = 'https://query.wikidata.org/sparql';
 
-var MAX_RESULTS = 40; // two-digit ranks, so keep this below 100
+var MAX_RESULTS = 40; // the sort key has room for 63
 var MAX_PER_QUALITY = 15; // leaves room for 720p and 4K when a film has very many 1080p releases
 
 // --- Ranking -------------------------------------------------------------------------------------
@@ -499,6 +500,16 @@ function areDown(names) {
 }
 
 // --- Output ----------------------------------------------------------------------------------------
+// 3 bits each for the group, the quality, the language and the kind (0 direct, 1 torrent), then 6 bits for the place in
+// this list. The first four follow compare(), so that a checked direct link stands before the torrents of its quality.
+function sortKey(item, position) {
+  function bits(value, count) { return ('000000' + value.toString(2)).slice(-count); }
+  var special = item.tier === TOO_SMALL ? 5 : item.is3d ? 4 : 0;
+  var quality = item.tier < 2 ? QUALITY_ORDER.indexOf(item.quality) : item.seeds < FEW_SEEDS ? 7 : 6;
+  return (bits(special || item.tier, 3) + (special ? '000000' : bits(quality, 3) + bits(item.dubbed, 3)) + bits(1, 3) + bits(position, 6))
+    .replace(/0/g, '\u200b').replace(/1/g, '\ufeff');
+}
+
 function sizeText(bytes) {
   if (!bytes) return 'size unknown';
   return bytes >= UNITS.G ? (bytes / UNITS.G).toFixed(1) + ' GB' : Math.round(bytes / UNITS.M) + ' MB';
@@ -512,9 +523,8 @@ function oneLine(text) {
 }
 
 function toResult(item, position) {
-  var rank = String(position + 1).padStart(2, '0');
   return {
-    name: rank + '  ' + LABELS[item.tier] + ' · ' + item.quality + (item.is3d ? ' 3D' : '') + ' · ' +
+    name: sortKey(item, position) + LABELS[item.tier] + ' · ' + item.quality + (item.is3d ? ' 3D' : '') + ' · ' +
       item.seeds + (item.seeds === 1 ? ' seed' : ' seeds') + ' · ' + sizeText(item.bytes),
     // The app prints "quality • size • language" under the name. The name has those facts already, so
     // the second line shows which release it is.
@@ -530,7 +540,7 @@ function toResult(item, position) {
 // torrent, which makes the app show the row but never play it.
 function problem(message) {
   console.error('Best Streams: ' + message);
-  return [{ name: 'Problem: ' + message, url: 'torrent://none' }];
+  return [{ name: '\ufeff'.repeat(18) + 'Problem: ' + message, url: 'torrent://none' }]; // last, below any direct links
 }
 
 async function getStreams(id, mediaType, season, episode) {

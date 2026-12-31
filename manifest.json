@@ -1,16 +1,26 @@
 {
   "name": "Best Streams",
-  "version": "1.4.0",
-  "description": "One list from Torrentio, Meteor, TorrentsDB and Comet, sorted by how likely each stream is to play without buffering.",
+  "version": "1.5.0",
+  "description": "One list from Torrentio, Meteor, TorrentsDB and Comet and from selected plugins of other collections, best stream first.",
   "scrapers": [
-    {
-      "id": "best-streams",
-      "name": "Best Streams",
-      "description": "Torrentio + Meteor + TorrentsDB + Comet, best stream first",
-      "version": "1.4.0",
-      "filename": "best-streams.js",
-      "supportedTypes": ["movie", "tv"],
-      "contentLanguage": ["en"]
-    }
+    {"id": "best-streams", "name": "Best Streams", "description": "Torrents: Torrentio + Meteor + TorrentsDB + Comet", "version": "1.5.0", "filename": "best-streams.js", "supportedTypes": ["movie", "tv"], "contentLanguage": ["en"]},
+    {"id": "scraply.111477", "name": "Best Streams", "description": "Direct links: 111477 (Scraply)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.kryxalia", "name": "Best Streams", "description": "Direct links: Vidly (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.mavonyx", "name": "Best Streams", "description": "Direct links: MovieBox (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.esvyl", "name": "Best Streams", "description": "Direct links: VidBolt (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.evyrith", "name": "Best Streams", "description": "Direct links: Vidrock (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.rynara", "name": "Best Streams", "description": "Direct links: Vidy (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "scraply.67movies", "name": "Best Streams", "description": "Direct links: 67Movies (Scraply)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.sylphera", "name": "Best Streams", "description": "Direct links: Cno (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "michat88.dahmermovies", "name": "Best Streams", "description": "Direct links: Dahmermovies (Michat88)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "izlelan.ace", "name": "Best Streams", "description": "Direct links: Ace (izlelan)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "izlelan.loki", "name": "Best Streams", "description": "Direct links: Loki (izlelan)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "izlelan.hancock", "name": "Best Streams", "description": "Direct links: Hancock (izlelan)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.hexion+eclipsia.karnis+eclipsia.solunix+eclipsia.vornix+scraply.4khdhub", "name": "Best Streams", "description": "Direct links: 4kHdHub (Eclipsia), Castle (Eclipsia), VegaMovies (HC & VC) (Eclipsia), MoviesDrive (Eclipsia), 4KHDHub (Scraply)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.qyrvaen+eclipsia.jhaeros+eclipsia.nyxora+eclipsia.kolvyra+eclipsia.phraxis", "name": "Best Streams", "description": "Direct links: HdHub4u (Eclipsia), MovieLinkBD (Eclipsia), Fojik (Eclipsia), OttBangla (Eclipsia), Play4u (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.soryn+eclipsia.tyvrel+eclipsia.fendrix+eclipsia.maelith+eclipsia.zevran", "name": "Best Streams", "description": "Direct links: Netmirror (Eclipsia), Nxsha (Eclipsia), Cinejoy (Eclipsia), Mapple (Eclipsia), TungTube (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "scraply.moviesbazar+scraply.ssrmovies+scraply.filmnox+scraply.movy+scraply.pixeldrain", "name": "Best Streams", "description": "Direct links: MoviesBazar (Scraply), SSRmovies (Scraply), FilmNox (Scraply), Movy (Scraply), Pixeldrain (Scraply)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.gravix+eclipsia.ilvyrel+eclipsia.noctyx+eclipsia.onyxia+eclipsia.ozeris+eclipsia.praxiel+eclipsia.rylvane+eclipsia.zyrvael+eclipsia.lenyr", "name": "Best Streams", "description": "Direct links: AnimeWorld (Eclipsia), ToonWorld4All (Eclipsia), Toonix (Eclipsia), Ani.Pm (Eclipsia), Anv (Eclipsia), ReAnime (Eclipsia), WcoFlix (Eclipsia), Anikoto (Eclipsia), AniZone (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]},
+    {"id": "eclipsia.jyniq+eclipsia.brellor", "name": "Best Streams", "description": "Direct links: Wikimedia (Eclipsia), Internet Archive (Eclipsia)", "version": "1.5.0", "filename": "direct.js", "supportedTypes": ["movie", "tv"], "supportedPlatforms": ["android"]}
   ]
 }
