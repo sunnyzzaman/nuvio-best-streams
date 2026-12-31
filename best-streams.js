@@ -1,5 +1,5 @@
-// Best Streams: a Nuvio plugin that merges Torrentio, Meteor and Comet and puts the stream most likely to
-// play without buffering first.
+// Best Streams: a Nuvio plugin that merges Torrentio, Meteor, TorrentsDB and Comet and puts the stream most
+// likely to play without buffering first.
 //
 // Nuvio runs this in QuickJS, not Node or a browser. Things that shaped the code (see docs/plugin.md):
 //  - fetch() never rejects: a failed request gives ok=false, status=0.
@@ -9,6 +9,7 @@
 
 var TORRENTIO = 'https://torrentio.strem.fun/sort=seeders';
 var METEOR = 'https://meteorfortheweebs.midnightignite.me';
+var TORRENTSDB = 'https://torrentsdb.com';
 var COMET = 'https://comet.feels.legal';
 var TMDB = 'https://api.themoviedb.org/3';
 var WIKIDATA = 'https://query.wikidata.org/sparql';
@@ -23,7 +24,7 @@ var MAX_PER_QUALITY = 15; // leaves room for 720p and 4K when a film has very ma
 // Smooth: headroom 2+ and 20+ seeders.  OK: headroom 1+ and 10+ seeders.  Otherwise: May buffer.
 // Too small: cannot be the whole film in that quality (fakes, trailers, samples).
 // Order: too small last, 3D before that, then label, then 1080p > 720p > 4K > 1440p > lower, then releases
-// that list only dubbed audio, then headroom up to PLENTY, then most seeders. PLENTY keeps a tiny file from
+// that list only dubbed audio (Hindi, then Bangla, then the rest), then headroom up to PLENTY, then most seeders. PLENTY keeps a tiny file from
 // beating a well-seeded one when both have margin to spare. In "May buffer" the links with few seeders go last,
 // and headroom comes before quality.
 var MBPS_PER_SEEDER = 0.5;
@@ -77,10 +78,11 @@ function compare(a, b) {
 }
 
 // --- Languages: only dubbed releases move down, never the film's original language ------------------
+// The user's order for sound: the original, then Hindi, then Bangla.
 var COUNTRIES = { // where the flag is not simply the language code
   en: 'GB US', ja: 'JP', ko: 'KR', zh: 'CN TW HK', cn: 'CN HK TW', es: 'ES MX', pt: 'PT BR', da: 'DK', sv: 'SE', nb: 'NO',
   cs: 'CZ', el: 'GR', uk: 'UA', he: 'IL', ar: 'SA', fa: 'IR', vi: 'VN', et: 'EE', sr: 'RS', sl: 'SI', ms: 'MY',
-  hi: 'IN', ta: 'IN', te: 'IN', ml: 'IN', kn: 'IN', bn: 'IN', pa: 'IN', mr: 'IN',
+  hi: 'IN', ta: 'IN', te: 'IN', ml: 'IN', kn: 'IN', bn: 'IN BD', pa: 'IN', mr: 'IN',
 };
 
 function flagsOf(language) {
@@ -89,10 +91,16 @@ function flagsOf(language) {
   });
 }
 
-function isDubbed(item, originalLanguage) {
-  var welcome = flagsOf('en').concat(originalLanguage ? flagsOf(originalLanguage) : []);
-  return item.flags.length > 0 && !item.severalLanguages &&
-    !item.flags.some(function (flag) { return welcome.indexOf(flag) >= 0; }) ? 1 : 0;
+// 0: original, English, several languages or nothing said. Only dubbed: 1 Hindi, 2 Bangla, 3 anything else.
+var OTHER_INDIAN = /\b(tamil|telugu|malayalam|kannada|punjabi|marathi|gujarati|bangla|bengali)\b/i;
+
+function dubRank(item, originalLanguage) {
+  function has(language) { return flagsOf(language).some(function (flag) { return item.flags.indexOf(flag) >= 0; }); }
+  if (!item.flags.length || item.severalLanguages || has('en') || (originalLanguage && has(originalLanguage))) return 0;
+  var words = (item.torrent + ' ' + item.file).replace(/_/g, ' ');
+  // The Indian flag stands for every language of India, so the name decides when it says more.
+  if (/\bhindi\b/i.test(words) || (has('hi') && !OTHER_INDIAN.test(words))) return 1;
+  return /\b(bangla|bengali)\b/i.test(words) || item.flags.indexOf(flagsOf('bd')[0]) >= 0 ? 2 : 3;
 }
 
 // --- Reading one add-on result --------------------------------------------------------------------
@@ -159,7 +167,7 @@ function readStream(stream, source, type) {
     label += ' ' + ((/⭐([^|\n]*)/.exec(text) || [])[1] || ''); // the kind of copy, for example CAM
   }
   var fileName = file.replace(VIDEO, '');
-  // Torrentio's first line is the torrent's name; Meteor gives it as folderName for packs.
+  // The first line of Torrentio and TorrentsDB is the torrent's name; Meteor gives it as folderName for packs.
   var torrent = String((source === 'Meteor' ? hints.folderName : lines[0]) || fileName);
   var size = /💾\s*([\d.,]+)\s*([KMGT])i?B/.exec(text);
   // Per file whenever the add-on knows the file. Meteor's folderSize (whole pack) is not used.
@@ -466,6 +474,15 @@ async function findTitle(tmdbId, type) {
   return title;
 }
 
+// The same torrent, but another file of it than the others name: one of them is wrong, so the new one stays out.
+function sameFiles(items, others) {
+  var files = {};
+  others.forEach(function (item) { if (item.index !== null) (files[item.hash] = files[item.hash] || []).push(item.index); });
+  return items.filter(function (item) {
+    return item.index === null || !files[item.hash] || files[item.hash].indexOf(item.index) >= 0;
+  });
+}
+
 // Comet only adds what the others lack. Without a file number the app plays the largest file of the torrent, and
 // Comet then often names just one file of it, so such an entry could start another film or episode.
 function onlySure(items, others, type) {
@@ -535,15 +552,16 @@ async function getStreams(id, mediaType, season, episode) {
 
   var path = type === 'movie' ? 'movie/' + title.imdbId : 'series/' + title.imdbId + ':' + season + ':' + episode;
   var answers = await Promise.all([askAddon('Meteor', METEOR, path, type), askAddon('Torrentio', TORRENTIO, path, type),
-    askAddon('Comet', COMET, path, type)]);
-  var down = [answers[1], answers[0], answers[2]].filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
+    askAddon('TorrentsDB', TORRENTSDB, path, type), askAddon('Comet', COMET, path, type)]);
+  var down = [answers[1], answers[0], answers[2], answers[3]].filter(function (a) { return a.failed; }).map(function (a) { return a.source; });
   if (down.length === answers.length) return problem(areDown(down) + '. Wait a few minutes, then refresh.');
 
   season = Number(season);
   episode = Number(episode);
   var absolute = type === 'series' ? absoluteNumber(title.seasons, season, episode) : null;
   var found = answers[0].items.concat(answers[1].items);
-  found = found.concat(onlySure(answers[2].items, found, type));
+  found = found.concat(sameFiles(answers[2].items, found));
+  found = found.concat(onlySure(answers[3].items, found, type));
   var items = found.filter(function (item) {
     if (type === 'series') return isRequestedEpisode(item, season, episode, absolute, title.names);
     return item.index !== null || !isCollection(item.torrent, title.names);
@@ -560,7 +578,7 @@ async function getStreams(id, mediaType, season, episode) {
     return type === 'movie' && isCollection(torrent, title.names);
   }).filter(function (item) { return item.seeds > 0; });
   ranked.forEach(function (item) {
-    item.dubbed = isDubbed(item, title.language);
+    item.dubbed = dubRank(item, title.language);
     rate(item, type, knownSeconds);
   });
   ranked.sort(compare);
@@ -571,7 +589,7 @@ async function getStreams(id, mediaType, season, episode) {
   }).slice(0, MAX_RESULTS);
 
   console.log('Best Streams: ' + title.imdbId + ' Meteor ' + answers[0].items.length + ', Torrentio ' +
-    answers[1].items.length + ', Comet ' + answers[2].items.length + ', shown ' + ranked.length);
+    answers[1].items.length + ', TorrentsDB ' + answers[2].items.length + ', Comet ' + answers[3].items.length + ', shown ' + ranked.length);
   if (!ranked.length && down.length) return problem(areDown(down) + ', and the rest has nothing that plays.');
   if (!ranked.length && (found.length || answers.some(function (a) { return a.unusable || a.items.length; }))) {
     return problem('only cinema recordings, unusable files or links without seeders were found. Look in the Torrentio and Meteor lists.');

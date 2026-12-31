@@ -1,0 +1,14 @@
+{
+  "id": "com.github.sunnyzzaman.best-streams-first",
+  "version": "1.0.0",
+  "name": "Best Streams",
+  "description": "Holds the first place for the Best Streams plugin. It has no streams of its own: keep it above the other stream add-ons, with the plugin installed.",
+  "resources": [
+    "stream"
+  ],
+  "types": [
+    "movie",
+    "series"
+  ],
+  "catalogs": []
+}
