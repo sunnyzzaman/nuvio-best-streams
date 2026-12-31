@@ -4,7 +4,7 @@
 // The manifest lists this file 8 times, with ids like "eclipsia.esvyl+eclipsia.evyrith". Each entry runs on its own,
 // with its own 60 seconds, and its links come when its slowest provider is done, so providers of similar speed share one.
 // Nuvio runs 10 entries at a time and makes a new film wait for the leftovers of the last one. With 9 entries in all,
-// one place is always free for the torrents of the next film. The provider's code is fetched from its own collection
+// one place is free for the torrents of the next film. The provider's code is fetched from its own collection
 // each time and is not copied here.
 
 // jsDelivr serves files from GitHub; GitHub's own address stalled for a minute when several were fetched at once.
@@ -18,7 +18,8 @@ var TMDB = 'https://api.themoviedb.org/3';
 var MAX_LINKS = 4; // per provider
 
 // These gave the right films in our test and mostly hide the file's name. An unnamed file of any other provider is "not checked".
-var PROVEN = ['111477', 'kryxalia', 'mavonyx', 'esvyl', 'evyrith', 'rynara', 'sylphera', '67movies', 'dahmermovies', 'ace', 'loki', 'hancock'];
+// Not mavonyx (MovieBox): it searches by title and gave a film of 96 minutes for one of 12, without a readable name.
+var PROVEN = ['111477', 'kryxalia', 'esvyl', 'evyrith', 'rynara', 'sylphera', '67movies', 'dahmermovies', 'ace', 'loki', 'hancock'];
 
 // --- The place in the list: the same key as in best-streams.js -------------------------------------
 // The app sorts by name, so each name starts with invisible characters: 3 bits each for the group, the quality,
